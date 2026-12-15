@@ -1,7 +1,7 @@
 package com.example.sip.service.voice;
 
 import com.example.sip.config.VoiceProperties;
-import com.example.sip.model.VoiceSession;
+import com.example.sip.core.model.VoiceSession;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 语音 RTP 端点（多端口模式）。
  *
- * <p>每个语音会话独占一个本地 UDP 端口（从 {@link com.example.sip.service.media.RtpPortPool}
+ * <p>每个语音会话独占一个本地 UDP 端口（从 {@link com.example.sip.core.media.RtpPortPool}
  * 语音池分配）：会话启动时绑定独立 DatagramSocket 并启动独立接收线程，
  * SIP SDP（answer / INVITE）通告该端口，设备直接推流到会话端口。
  *
@@ -39,7 +39,7 @@ public class VoiceRtpEndpoint {
     private static final Logger log = LoggerFactory.getLogger(VoiceRtpEndpoint.class);
 
     /** 语音端口池（sip.voice.port-pool-start ~ end） */
-    private final com.example.sip.service.media.RtpPortPool portPool;
+    private final com.example.sip.core.media.RtpPortPool portPool;
 
     /** 会话键（deviceId:channelId）→ 会话 Socket */
     private final Map<String, SessionSocket> sockets = new ConcurrentHashMap<>();
@@ -51,7 +51,7 @@ public class VoiceRtpEndpoint {
 
     public VoiceRtpEndpoint(VoiceProperties voiceProps) {
         this.enabled = voiceProps.isEnabled();
-        this.portPool = new com.example.sip.service.media.RtpPortPool(
+        this.portPool = new com.example.sip.core.media.RtpPortPool(
                 "voice", voiceProps.getPortPoolStart(), voiceProps.getPortPoolEnd());
         log.info("[VOICE] 语音RTP端点初始化(多端口): enabled={} 端口池=[{}..{}] 容量={}",
                 enabled, voiceProps.getPortPoolStart(), voiceProps.getPortPoolEnd(),

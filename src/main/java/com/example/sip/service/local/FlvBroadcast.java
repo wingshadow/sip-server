@@ -1,6 +1,6 @@
 package com.example.sip.service.local;
 
-import com.example.sip.model.StreamSession;
+import com.example.sip.core.model.StreamSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

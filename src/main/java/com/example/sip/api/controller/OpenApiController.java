@@ -1,16 +1,16 @@
 package com.example.sip.api.controller;
 
-import com.example.sip.model.Device;
-import com.example.sip.model.StreamSession;
-import com.example.sip.model.VoiceSession;
+import com.example.sip.core.model.Device;
+import com.example.sip.core.model.StreamSession;
+import com.example.sip.core.model.VoiceSession;
 import com.example.sip.api.exception.DeviceNotFoundException;
 import com.example.sip.api.dto.OpenApiResult;
 import com.example.sip.api.dto.DeviceChannelRequest;
 import com.example.sip.api.dto.PlaybackStartRequest;
-import com.example.sip.service.DeviceRegistry;
+import com.example.sip.core.signal.registry.DeviceRegistry;
 import com.example.sip.service.media.MediaService;
 import com.example.sip.service.voice.VoiceService;
-import com.example.sip.service.zlm.ZlmMediaService;
+import com.example.sip.engine.zlm.ZlmMediaEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,7 +41,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>媒体模式（sip.media.mode）由 {@link MediaService} 内部感知：
- * zlm → ZlmMediaService，local → 多端口 RtpReceiver + ffmpeg 管线。
+ * zlm → ZlmMediaEngine，local → 多端口 RtpReceiver + ffmpeg 管线。
  */
 @RestController
 public class OpenApiController {
@@ -51,12 +51,12 @@ public class OpenApiController {
     private final DeviceRegistry registry;
     private final MediaService mediaService;
     private final VoiceService voiceService;
-    private final ZlmMediaService zlmMediaService;
+    private final ZlmMediaEngine zlmMediaService;
 
     public OpenApiController(DeviceRegistry registry,
                              MediaService mediaService,
                              VoiceService voiceService,
-                             ZlmMediaService zlmMediaService) {
+                             ZlmMediaEngine zlmMediaService) {
         this.registry = registry;
         this.mediaService = mediaService;
         this.voiceService = voiceService;
@@ -335,7 +335,7 @@ public class OpenApiController {
 
     /**
      * 直播/回放会话结果：sessionId（Call-ID）+ 状态 + 播放地址
-     * （地址组装规则与内部接口 sessionJson 一致，仅读会话 getter / ZlmMediaService 地址方法）。
+     * （地址组装规则与内部接口 sessionJson 一致，仅读会话 getter / ZlmMediaEngine 地址方法）。
      */
     private Map<String, Object> mediaSessionData(StreamSession s) {
         Map<String, Object> data = new LinkedHashMap<>();

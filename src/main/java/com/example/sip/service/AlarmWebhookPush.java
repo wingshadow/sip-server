@@ -1,6 +1,6 @@
 package com.example.sip.service;
 
-import com.example.sip.config.SipServerProperties;
+import com.example.sip.core.config.SipServerProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

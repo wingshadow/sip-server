@@ -1,6 +1,6 @@
 package com.example.sip.service;
 
-import com.example.sip.config.MediaProperties;
+import com.example.sip.core.config.MediaProperties;
 import com.example.sip.config.RetentionProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

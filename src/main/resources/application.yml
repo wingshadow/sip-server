@@ -55,7 +55,7 @@ sip:
 
   media:
     # 媒体面模式：local=自研链路（RtpPortPool+ffmpeg+FLV 广播）；zlm=ZLMediaKit 接管媒体面
-    mode: local
+    mode: zlm
     # 自研链路：每个点播/回放/下载会话从端口池独占一个 UDP 端口，
     # RtpReceiver 按 SSRC / 源 IP:端口 / Call-ID 分发，支持多台摄像机同时推流。
     # 注意：本范围不得与下方语音端口池重叠（语音池默认 30100 起）。
@@ -126,7 +126,7 @@ sip:
       - 9f2c7a51e4b84d0f8a3c6d5e2f1b0a99
 
 # ===== 可观测性（spring-boot-starter-actuator）=====
-# 指标采集实现见 com.example.sip.monitor.SipMetrics（sip.* 前缀 gauge）
+# 指标采集实现见 com.example.sip.app.metrics.SipMetrics（sip.* 前缀 gauge）
 management:
   endpoints:
     web:

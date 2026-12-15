@@ -67,6 +67,8 @@ sequenceDiagram
 
 ### 2.3 媒体面最小改动（`RtpReceiver` +10 行，本方案核心插桩点）
 
+> **引擎差异（对应 `KERNEL-DESIGN.md` AD-2）**：以下自研插桩**只适用于 `local` 引擎**。`zlm` 模式（产品默认）直接调用 `/index/api/startSendRtp`——`ssrc` 指定上级 SSRC（**天然覆盖场景 B 的改写需求**）、`use_ps=1`+`pt=96` 保证 PS/RTP 封装、`only_audio=1` 用于语音级联、`con_type=0/1/2/3` 选 TCP/UDP 主动被动、同一 stream 多次调用即一路多下游。该路径无需改 `RtpReceiver`、无需 `CascadeRtpForwarder`。
+
 **关键事实**：现有 `forward` 交给 sink 的是**裁掉 RTP 头的纯 PS payload**（`RtpReceiver.java:288` `w.write(p.getData(), h[0], h[1])`，`h` 来自 L274 `{off+hdrLen, len-hdrLen}`）——ffmpeg 吃裸 PS 没问题，但上级要完整 RTP 包，序号/时间戳/SSRC 均在被裁的头里，**payload 层无法重组 RTP 头，必须在收包点插桩**。
 
 改动（收包核心 `run`/`dispatch` 不动，队列与丢帧机制白拿）：

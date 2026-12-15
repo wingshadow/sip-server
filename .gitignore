@@ -5,3 +5,6 @@ target/
 *.iml
 .vscode/
 logs/
+# 媒体产物（application.yml 默认输出目录）：下载的 MP4 与 HLS 切片，随时可重建
+downloads/
+hls/

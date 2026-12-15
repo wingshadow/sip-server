@@ -1,10 +1,10 @@
 package com.example.sip.controller;
 
-import com.example.sip.config.MediaProperties;
-import com.example.sip.model.StreamSession;
+import com.example.sip.core.config.MediaProperties;
+import com.example.sip.core.model.StreamSession;
 import com.example.sip.service.local.FlvBroadcast;
 import com.example.sip.service.media.MediaService;
-import com.example.sip.service.zlm.ZlmMediaService;
+import com.example.sip.engine.zlm.ZlmMediaEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -73,11 +73,11 @@ public class FlvController {
     private static final long DOWNLOAD_FINALIZE_GRACE_MILLIS = 90_000;
 
     private final MediaService mediaService;
-    private final ZlmMediaService zlmMediaService;
+    private final ZlmMediaEngine zlmMediaService;
     private final MediaProperties mediaProps;
 
     public FlvController(MediaService mediaService,
-                         ZlmMediaService zlmMediaService,
+                         ZlmMediaEngine zlmMediaService,
                          MediaProperties mediaProps) {
         this.mediaService = mediaService;
         this.zlmMediaService = zlmMediaService;

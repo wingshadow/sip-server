@@ -1,20 +1,22 @@
 package com.example.sip.service.media;
 
-import com.example.sip.config.MediaProperties;
-import com.example.sip.config.SipServerProperties;
-import com.example.sip.model.Device;
-import com.example.sip.model.SipMessage;
-import com.example.sip.model.StreamSession;
-import com.example.sip.netty.UdpSipServer;
-import com.example.sip.service.DeviceRegistry;
+import com.example.sip.core.config.MediaProperties;
+import com.example.sip.core.config.SipServerProperties;
+import com.example.sip.core.media.MediaEngine;
+import com.example.sip.core.media.RtpReceiver;
+import com.example.sip.core.model.Device;
+import com.example.sip.core.model.SipMessage;
+import com.example.sip.core.model.StreamSession;
+import com.example.sip.core.signal.transport.UdpSipServer;
+import com.example.sip.core.signal.registry.DeviceRegistry;
 import com.example.sip.service.local.FlvBroadcast;
-import com.example.sip.service.zlm.ZlmMediaService;
-import com.example.sip.sip.SdpParser;
-import com.example.sip.sip.SdpParser.SdpInfo;
-import com.example.sip.sip.SipRequestBuilder;
+import com.example.sip.engine.zlm.ZlmMediaEngine;
+import com.example.sip.core.protocol.sip.SdpParser;
+import com.example.sip.core.protocol.sip.SdpParser.SdpInfo;
+import com.example.sip.core.protocol.sip.SipRequestBuilder;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -60,11 +62,29 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>多端口：每会话先从 {@link RtpPortPool} 预分配端口，再构造 StreamSession，
  * INVITE SDP 通告该端口，RtpReceiver 绑定独立 DatagramSocket 接收设备推流。
  *
- * <p>ZLM 模式（media.mode=zlm）：媒体面托管给 {@link ZlmMediaService}，本服务退化为门面。
+ * <p>ZLM 模式（media.mode=zlm）：媒体面托管给 {@link ZlmMediaEngine}，本服务退化为门面。
+ *
+ * <p>K1：实现内核唯一 SPI {@link MediaEngine}，信令层不再依赖本具体类。
+ *
+ * <p>K2 进度（进行中）：{@code engine.zlm.ZlmMediaEngine} 已独立实现 {@link MediaEngine}，
+ * INVITE 响应的会话查找与 SDP 参数提取下沉到引擎；本类暂保留 "local 实现 + zlm 门面" 双职责，
+ * 以 {@code @Primary} 标记避免两个 {@code MediaEngine} Bean 注入歧义。
+ * 后续步骤：删除 13 处 {@code isZlm()} 分支 → 更名 {@code engine.local.LocalMediaEngine}。
  */
 @Slf4j
 @Service
-public class MediaService {
+@Primary
+public class MediaService implements MediaEngine {
+
+    @Override
+    public String name() {
+        return mediaProps.isZlm() ? "zlm" : "local";
+    }
+
+    @Override
+    public boolean available() {
+        return true;
+    }
 
     private static final long INVITE_TIMEOUT_MILLIS = 10_000;
     private static final long FFMPEG_WAIT_MILLIS = 2_000;
@@ -103,7 +123,7 @@ public class MediaService {
     private final DeviceRegistry registry;
     private final RtpReceiver rtpReceiver;
     private final UdpSipServer sipServer;
-    private final ZlmMediaService zlmMediaService;
+    private final ZlmMediaEngine zlmEngine;
 
     private final Map<String, StreamSession> sessionsByCallId = new ConcurrentHashMap<>();
     private final Map<String, StreamSession> sessionsByKey = new ConcurrentHashMap<>();
@@ -183,13 +203,13 @@ public class MediaService {
                         DeviceRegistry registry,
                         RtpReceiver rtpReceiver,
                         UdpSipServer sipServer,
-                        @Qualifier("zlmMediaService") ZlmMediaService zlmMediaService) {
+                        ZlmMediaEngine zlmEngine) {
         this.props = props;
         this.mediaProps = mediaProps;
         this.registry = registry;
         this.rtpReceiver = rtpReceiver;
         this.sipServer = sipServer;
-        this.zlmMediaService = zlmMediaService;
+        this.zlmEngine = zlmEngine;
         // 周期任务取消即出队：见 monitorScheduler 字段注释
         monitorScheduler.setRemoveOnCancelPolicy(true);
         inviteScheduler.setRemoveOnCancelPolicy(true);
@@ -227,9 +247,9 @@ public class MediaService {
             throw new IllegalStateException("设备未注册: " + deviceId);
         }
 
-        // ZLM 模式：完全委托 ZlmMediaService（会话由其自行维护）
+        // ZLM 模式：完全委托 ZlmMediaEngine（会话由其自行维护）
         if (mediaProps.isZlm()) {
-            return zlmMediaService.getOrStartSession(deviceId, channelId);
+            return zlmEngine.getOrStartSession(deviceId, channelId);
         }
 
         String callId = SipRequestBuilder.newCallId();
@@ -308,11 +328,11 @@ public class MediaService {
                 throw new IllegalStateException("设备未注册: " + deviceId);
             }
 
-            // ZLM 模式：回放/下载均由 ZlmMediaService 管理。
+            // ZLM 模式：回放/下载均由 ZlmMediaEngine 管理。
             // 下载链路 = ZLM 收流 + 本服务 ffmpeg 从 ZLM HTTP-FLV 拉流离线
             // 转码 MP4 落盘，前端下载端点/进度轮询与 local 完全同构
             if (mediaProps.isZlm()) {
-                return zlmMediaService.startPlaybackOrDownload(
+                return zlmEngine.startPlaybackOrDownload(
                         deviceId,
                         channelId,
                         startTime,
@@ -352,7 +372,7 @@ public class MediaService {
     /** 停止指定设备/通道的媒体会话（发 BYE 并释放全部资源）。 */
     public void stop(String deviceId, String channelId) {
         if (mediaProps.isZlm()) {
-            zlmMediaService.stop(deviceId, channelId);
+            zlmEngine.stop(deviceId, channelId);
             return;
         }
         synchronized (lockOf(key(deviceId, channelId))) {
@@ -448,17 +468,9 @@ public class MediaService {
         String callId = msg.getHeader("Call-ID");
         int status = msg.statusCode();
 
-        // ZLM 模式：会话由 ZlmMediaService 维护，按 Call-ID 转发
+        // ZLM 模式：会话查找与 200 OK SDP 解析都下沉到 engine.zlm（K2 归一后门面不再碰 zlm 会话表）
         if (mediaProps.isZlm()) {
-            StreamSession z = zlmMediaService.getSession(callId);
-            if (z != null) {
-                zlmMediaService.handleResponse(
-                        z,
-                        status,
-                        SipRequestBuilder.extractTag(msg.getHeader("To")),
-                        msg.getHeader("Contact"),
-                        msg.getBodyText(StandardCharsets.UTF_8));
-            }
+            zlmEngine.handleResponse(msg);
             return;
         }
 
@@ -567,7 +579,7 @@ public class MediaService {
      * <p>边界：
      * <ul>
      *   <li>仅 LIVE 会话：回放/下载有看门狗三段兜底，不叠加；</li>
-     *   <li>仅 local 媒体模式：zlm 模式会话由 {@link ZlmMediaService} 托管，
+     *   <li>仅 local 媒体模式：zlm 模式会话由 {@link ZlmMediaEngine} 托管，
      *       流保活由 ZLM 负责（本方法不会执行到）；</li>
      *   <li>发送失败仅记日志，<b>绝不主动 BYE</b>：避免把一次信令失败
      *       放大成误杀正常会话；设备真的下线时心跳超时会走离线清理；</li>
@@ -724,7 +736,7 @@ public class MediaService {
      * <p>三条边界：<ul>
      *   <li>仅 PLAYBACK 会话：DOWNLOAD 会话暂停会停止 RTP 推流，
      *       触发看门狗「首包/空闲超时」拆会话（下载语义不同，不支持）；</li>
-     *   <li>仅 local 模式：zlm 会话由 ZlmMediaService 托管 Dialog，
+     *   <li>仅 local 模式：zlm 会话由 ZlmMediaEngine 托管 Dialog，
      *       此处拿不到 To-tag 等会话态，明确拒绝而非发残包；</li>
      *   <li>仅 PLAYING 状态：INVITING 中设备可能未就绪，控制无意义。</li>
      * </ul>
@@ -808,7 +820,7 @@ public class MediaService {
     /** 设备主动 BYE：按 callId 停止会话。 */
     public void handleDeviceBye(String callId) {
         if (mediaProps.isZlm()) {
-            zlmMediaService.handleDeviceBye(callId);
+            zlmEngine.handleDeviceBye(callId);
             return;
         }
         StreamSession s = sessionsByCallId.get(callId);
@@ -822,7 +834,7 @@ public class MediaService {
 
     public boolean hasSession(String callId) {
         if (mediaProps.isZlm()) {
-            return zlmMediaService.hasSession(callId);
+            return zlmEngine.hasSession(callId);
         }
         return sessionsByCallId.containsKey(callId);
     }
@@ -832,17 +844,17 @@ public class MediaService {
     }
 
     public StreamSession getSession(String deviceId, String channelId) {
-        // ZLM 模式：会话由 ZlmMediaService 维护，必须委托查询，
+        // ZLM 模式：会话由 ZlmMediaEngine 维护，必须委托查询，
         // 否则查的是本地空表（FlvController.redirectToZlm 曾因此永远 404）
         if (mediaProps.isZlm()) {
-            return zlmMediaService.getSessionByKey(deviceId, channelId);
+            return zlmEngine.getSessionByKey(deviceId, channelId);
         }
         return sessionsByKey.get(key(deviceId, channelId));
     }
 
     public List<StreamSession> sessions() {
         if (mediaProps.isZlm()) {
-            return zlmMediaService.sessions();
+            return zlmEngine.sessions();
         }
         return new ArrayList<>(sessionsByKey.values());
     }
@@ -920,11 +932,11 @@ public class MediaService {
 
     /** 下载文件（按设备/通道定位会话）。 */
     public File downloadFile(String deviceId, String channelId) {
-        // ZLM 模式：会话由 ZlmMediaService 维护，必须委托查询。
+        // ZLM 模式：会话由 ZlmMediaEngine 维护，必须委托查询。
         // 本类的 sessionsByKey 在 zlm 模式下始终为空，直接查永远 null，
         // 前端下载状态/文件端点会误判"文件未生成"
         if (mediaProps.isZlm()) {
-            StreamSession s = zlmMediaService.getSessionByKey(deviceId, channelId);
+            StreamSession s = zlmEngine.getSessionByKey(deviceId, channelId);
             if (s == null || s.getType() != StreamSession.Type.DOWNLOAD) {
                 return null;
             }
@@ -1431,15 +1443,15 @@ public class MediaService {
     // ==================== ZLM 门面 ====================
 
     public String zlmFlvUrl(StreamSession s) {
-        return zlmMediaService.flvUrl(s);
+        return zlmEngine.flvUrl(s);
     }
 
     public String zlmWsFlvUrl(StreamSession s) {
-        return zlmMediaService.wsFlvUrl(s);
+        return zlmEngine.wsFlvUrl(s);
     }
 
     public String zlmHlsUrl(StreamSession s) {
-        return zlmMediaService.hlsUrl(s);
+        return zlmEngine.hlsUrl(s);
     }
 
     /**
@@ -1453,7 +1465,7 @@ public class MediaService {
             if (s.getState() == StreamSession.State.STOPPED) {
                 return false;
             }
-            if (zlmMediaService.isMediaReady(s)) {
+            if (zlmEngine.isMediaReady(s)) {
                 return true;
             }
             try {
@@ -1463,14 +1475,14 @@ public class MediaService {
                 return false;
             }
         }
-        return zlmMediaService.isMediaReady(s);
+        return zlmEngine.isMediaReady(s);
     }
 
     public String zlmWebrtcUrl(StreamSession s) {
-        return zlmMediaService.webrtcUrl(s);
+        return zlmEngine.webrtcUrl(s);
     }
 
     public boolean isZlmMediaReady(StreamSession s) {
-        return zlmMediaService.isMediaReady(s);
+        return zlmEngine.isMediaReady(s);
     }
 }

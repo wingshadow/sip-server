@@ -1,6 +1,7 @@
 package com.example.sip.config;
 
-import com.example.sip.service.media.RtpPortPool;
+import com.example.sip.core.config.MediaProperties;
+import com.example.sip.core.media.RtpPortPool;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
